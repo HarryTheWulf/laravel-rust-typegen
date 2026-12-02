@@ -1,5 +1,5 @@
 use super::{Context, Generator};
-use crate::typescript::{Code, string};
+use crate::typescript::{Code, property_key};
 
 /// Writes the Inertia page map: `Pages`, `PageName`, `PageProps<T>`, and `SharedProps`, and types
 /// `usePage().props` everywhere by augmenting Inertia's `InertiaConfig`.
@@ -59,7 +59,7 @@ impl Generator for Pages {
         let pages: Vec<(String, String)> = manifest
             .pages
             .iter()
-            .map(|(component, schema)| (string(component), imports.schema(schema)))
+            .map(|(component, schema)| (property_key(component), imports.schema(schema)))
             .collect();
         if pages.is_empty() {
             code.line("export type Pages = Record<string, never>");

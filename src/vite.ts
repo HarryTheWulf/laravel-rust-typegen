@@ -34,8 +34,8 @@ export function typegen(options: TypegenViteOptions = {}): Plugin {
 
     running = (async () => {
       try {
-        const { stdout } = await run(command)
-        log(`typegen: ${stdout.trim().split('\n').at(-1) ?? 'types regenerated'}`)
+        await run(command)
+        log('typegen: TypeScript regenerated')
       } catch (error) {
         const { stderr, message } = error as { stderr?: string; message: string }
         log(`typegen failed: ${stderr?.trim() || message}`)
