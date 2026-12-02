@@ -1,0 +1,132 @@
+/**
+ * The manifest `typegen:generate` writes: routes, Inertia pages, and the JSON Schemas of their props.
+ */
+export type Manifest = {
+  version: number
+  routes: Array<Route>
+  /** Page component names mapped to the schema of their props. */
+  pages: Record<string, string>
+  /** The schema of the props every page shares. */
+  shared: string | null
+  /** JSON Schema 2020-12 definitions, referenced as `#/$defs/{name}`. */
+  schemas: Record<string, JsonSchema>
+}
+
+export type Route = {
+  /** The handler path relative to the handlers module, such as `users.show`. */
+  name: string
+  handler: string
+  methods: Array<string>
+  uri: string
+  domain: string | null
+  parameters: Array<Parameter>
+}
+
+export type Parameter = {
+  name: string
+  optional: boolean
+  wildcard: boolean
+}
+
+type JsonSchema = Record<string, unknown>
+
+/** The vendor extension the adapter stores pages and routes under, read back by `pluginLaravelRust`. */
+export const EXTENSION = 'x-laravel-rust'
+
+export type ManifestExtension = Pick<Manifest, 'routes' | 'pages' | 'shared'>
+
+const SUPPORTED_VERSION = 1
+
+export function parseManifest(input: unknown): Manifest {
+  const manifest = (typeof input === 'string' ? JSON.parse(input) : input) as Partial<Manifest> | null
+
+  if (!manifest || typeof manifest !== 'object' || !Array.isArray(manifest.routes) || !manifest.schemas) {
+    throw new Error('Not a laravel-rust-typegen manifest. Generate one with `laravel typegen:generate`.')
+  }
+
+  if (manifest.version !== SUPPORTED_VERSION) {
+    throw new Error(
+      `Unsupported typegen manifest version ${manifest.version}. This adapter reads version ${SUPPORTED_VERSION}; update laravel-rust-typegen and kubb-adapter-laravel-rust together.`,
+    )
+  }
+
+  return manifest as Manifest
+}
+
+/**
+ * Describe the manifest as an OpenAPI 3.1 document, whose schema dialect is the JSON Schema 2020-12 the
+ * manifest already uses, so `@kubb/adapter-oas` can build the AST every Kubb plugin understands.
+ */
+export function toOpenApi(manifest: Manifest): Record<string, unknown> {
+  const extension: ManifestExtension = { routes: manifest.routes, pages: manifest.pages, shared: manifest.shared }
+
+  return {
+    openapi: '3.1.0',
+    info: { title: 'Laravel for Rust', version: String(manifest.version) },
+    [EXTENSION]: extension,
+    paths: paths(manifest.routes),
+    components: { schemas: rewriteRefs(manifest.schemas) },
+  }
+}
+
+function paths(routes: Array<Route>): Record<string, Record<string, unknown>> {
+  const paths: Record<string, Record<string, unknown>> = {}
+
+  for (const route of routes) {
+    const path = (paths[openApiPath(route.uri)] ??= {})
+    const method = primaryMethod(route)
+
+    // OpenAPI keeps one operation per path and method, so a second handler on the same pair is left out.
+    if (path[method]) {
+      continue
+    }
+
+    path[method] = {
+      operationId: route.name,
+      description: `Handled by \`${route.handler}\`.`,
+      parameters: route.parameters.map((parameter) => ({
+        name: parameter.name,
+        in: 'path',
+        required: true,
+        schema: { type: 'string' },
+      })),
+      responses: { default: { description: 'The handler response.' } },
+    }
+  }
+
+  return paths
+}
+
+/** OpenAPI has no optional or wildcard path parameters, so `{*path}` and `{page?}` become `{path}` and `{page}`. */
+function openApiPath(uri: string): string {
+  return uri.replace(/\{\*?([^}?]+)\??\}/g, '{$1}')
+}
+
+/** The method a client should send: `GET` over its implicit `HEAD`, and `GET` for a route that accepts any method. */
+export function primaryMethod(route: Route): string {
+  const method = route.methods.find((method) => method !== 'HEAD') ?? route.methods[0] ?? 'GET'
+
+  return method === 'ANY' ? 'get' : method.toLowerCase()
+}
+
+/** Formats OpenAPI knows. schemars adds Rust ones such as `uint16`, which carry nothing TypeScript can use. */
+const FORMATS = new Set(['int32', 'int64', 'float', 'double', 'date', 'date-time', 'time', 'uuid', 'email', 'uri', 'url', 'ipv4', 'ipv6', 'binary', 'byte'])
+
+function rewriteRefs<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map(rewriteRefs) as T
+  }
+
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value)
+        .filter(([key, child]) => key !== 'format' || typeof child !== 'string' || FORMATS.has(child))
+        .map(([key, child]) => [
+          key,
+          key === '$ref' && typeof child === 'string' ? child.replace(/^#\/\$defs\//, '#/components/schemas/') : rewriteRefs(child),
+        ]),
+    ) as T
+  }
+
+  return value
+}
