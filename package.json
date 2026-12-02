@@ -1,25 +1,25 @@
 {
-  "name": "kubb-adapter-laravel-rust",
+  "name": "laravel-rust-typegen",
   "version": "0.1.0",
-  "description": "Kubb adapter and plugin that turn a laravel-rust-typegen manifest into typed routes and Inertia page props.",
+  "description": "Vite plugin that regenerates laravel-rust-typegen TypeScript when Rust files change.",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/ivanfuhr/laravel-rust-typegen.git"
   },
   "keywords": [
-    "kubb",
-    "kubb-adapter",
     "laravel",
     "rust",
     "inertia",
-    "typescript"
+    "typescript",
+    "vite",
+    "vite-plugin"
   ],
   "type": "module",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
+      "types": "./dist/vite.d.ts",
+      "default": "./dist/vite.js"
     },
     "./vite": {
       "types": "./dist/vite.d.ts",
@@ -35,14 +35,11 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "prepare": "npm run build",
-    "test": "npm run build && node --test test/*.test.ts",
+    "test": "cargo test -q --test generate && tsc -p test/tsconfig.json && node --test test/*.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "peerDependencies": {
-    "@kubb/adapter-oas": "^5.29.0",
-    "@kubb/plugin-ts": ">=6.0.0",
-    "kubb": "^5.29.0",
-    "vite": "*"
+    "vite": ">=5"
   },
   "peerDependenciesMeta": {
     "vite": {
@@ -50,10 +47,7 @@
     }
   },
   "devDependencies": {
-    "@kubb/adapter-oas": "5.29.3",
-    "@kubb/plugin-ts": "6.0.5",
     "@types/node": "^22.13.5",
-    "kubb": "5.29.3",
     "typescript": "^5.9.3",
     "vite": "^7.0.0"
   }

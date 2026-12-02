@@ -2,8 +2,9 @@
 //!
 //! Derive [`Page`] on a page's props, [`SharedProps`] on the props every page shares, and
 //! [`Export`] on any other type the frontend needs, [`BroadcastEvent`] on broadcast events, and
-//! register broadcast channels with [`channels!`], then run `typegen:generate` to write a
-//! manifest that the `kubb-adapter-laravel-rust` npm package turns into TypeScript.
+//! register broadcast channels with [`channels!`], then run `typegen:generate` to write
+//! TypeScript types, route functions, and the Inertia page map. [`Typegen`] configures what is
+//! written, and a [`Generator`](generate::Generator) adds your own files.
 //!
 //! ```ignore
 //! use schemars::JsonSchema;
@@ -22,7 +23,9 @@
 
 mod command;
 mod config;
+pub mod generate;
 mod manifest;
+pub mod typescript;
 
 use laravel::config::{Config as AppConfig, Env};
 use laravel::container::Registrar;
@@ -31,6 +34,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 pub use config::TypegenConfig;
+pub use generate::Typegen;
 pub use laravel_rust_typegen_macros::{BroadcastEvent, Export, Page, SharedProps};
 pub use manifest::{Channel, Manifest, Parameter, Route};
 
@@ -91,8 +95,24 @@ macro_rules! models {
     };
 }
 
-/// Loads [`TypegenConfig`] and registers the `typegen:generate` command.
-pub struct TypegenServiceProvider;
+/// Loads [`TypegenConfig`], registers the `typegen:generate` command, and shares the [`Typegen`]
+/// it runs.
+///
+/// ```ignore
+/// providers.add(TypegenServiceProvider::new(
+///     Typegen::new().with(Routes::new().path("actions")),
+/// ));
+/// ```
+#[derive(Debug, Clone, Default)]
+pub struct TypegenServiceProvider {
+    typegen: Typegen,
+}
+
+impl TypegenServiceProvider {
+    pub fn new(typegen: Typegen) -> Self {
+        Self { typegen }
+    }
+}
 
 impl ServiceProvider for TypegenServiceProvider {
     fn config(&self, config: &mut AppConfig, env: &Env) {
@@ -100,6 +120,7 @@ impl ServiceProvider for TypegenServiceProvider {
     }
 
     fn register(&self, app: &mut Registrar) {
+        app.instance(self.typegen.clone());
         app.discover(env!("CARGO_CRATE_NAME"));
     }
 }

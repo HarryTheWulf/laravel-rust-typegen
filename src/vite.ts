@@ -6,10 +6,8 @@ import type { Plugin } from 'vite'
 const run = promisify(exec)
 
 export type TypegenViteOptions = {
-  /** Writes the manifest. Set to `false` to only run Kubb, such as in CI where the manifest is committed. */
-  command?: string | false
-  /** Runs Kubb against the manifest. */
-  kubb?: string
+  /** Writes the TypeScript. */
+  command?: string
   /** Rust sources that regenerate the types when they change during `vite dev`. */
   patterns?: Array<string>
   /** Milliseconds to wait after the last change before regenerating. */
@@ -17,11 +15,10 @@ export type TypegenViteOptions = {
 }
 
 /**
- * Regenerates the routes and page types when Vite starts and whenever a Rust file changes.
+ * Runs `typegen:generate` when Vite starts and whenever a Rust file changes during `vite dev`.
  */
 export function typegen(options: TypegenViteOptions = {}): Plugin {
   const command = options.command ?? 'cargo run --quiet -- typegen:generate'
-  const kubb = options.kubb ?? 'npx kubb generate'
   const patterns = options.patterns ?? ['src/**/*.rs']
   const delay = options.delay ?? 300
 
@@ -37,9 +34,8 @@ export function typegen(options: TypegenViteOptions = {}): Plugin {
 
     running = (async () => {
       try {
-        if (command) await run(command)
-        await run(kubb)
-        log('typegen: types regenerated')
+        const { stdout } = await run(command)
+        log(`typegen: ${stdout.trim().split('\n').at(-1) ?? 'types regenerated'}`)
       } catch (error) {
         const { stderr, message } = error as { stderr?: string; message: string }
         log(`typegen failed: ${stderr?.trim() || message}`)
