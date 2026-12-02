@@ -18,8 +18,19 @@ export type RouteDefinition<TMethod extends Method = Method> = {
   method: TMethod
 }
 
-export function buildUrl(uri: string, parameters: Record<string, RouteParameter | undefined> = {}, options: RouteOptions = {}): string {
-  const path = uri.replace(/\\{(\\*?)([^}?]+)(\\??)\\}/g, (_, wildcard: string, name: string, optional: string) => {
+export function buildUrl(
+  uri: string,
+  parameters: Record<string, RouteParameter | undefined> = {},
+  options: RouteOptions = {},
+  domain?: string,
+): string {
+  const path = withQuery(substitute(uri, parameters).replace(/\\/{2,}/g, '/').replace(/(.)\\/$/, '$1'), options)
+
+  return domain ? \`//\${substitute(domain, parameters)}\${path}\` : path
+}
+
+function substitute(uri: string, parameters: Record<string, RouteParameter | undefined>): string {
+  return uri.replace(/\\{(\\*?)([^}?]+)(\\??)\\}/g, (_, wildcard: string, name: string, optional: string) => {
     const value = parameters[name]
 
     if (value === undefined || value === null) {
@@ -29,8 +40,6 @@ export function buildUrl(uri: string, parameters: Record<string, RouteParameter 
 
     return wildcard ? String(value).split('/').map(encodeURIComponent).join('/') : encodeURIComponent(String(value))
   })
-
-  return withQuery(path.replace(/\\/{2,}/g, '/').replace(/(.)\\/$/, '$1'), options)
 }
 
 function withQuery(path: string, { query, mergeQuery }: RouteOptions): string {
@@ -78,6 +87,7 @@ export function renderRoute(route: Route, handler: string): string {
   const method = primaryMethod(route)
   const methods = route.methods.map((method) => method.toLowerCase())
   const uri = JSON.stringify(route.uri)
+  const domain = route.domain ? JSON.stringify(route.domain) : undefined
   const hasParameters = route.parameters.length > 0
   const allOptional = route.parameters.every((parameter) => parameter.optional)
   const argsType = `{ ${route.parameters.map((p) => `${JSON.stringify(p.name)}${p.optional ? '?' : ''}: RouteParameter`).join('; ')} }`
@@ -99,8 +109,8 @@ export function renderRoute(route: Route, handler: string): string {
     `export const ${name} = Object.assign(`,
     `  (${args}options?: RouteOptions): RouteDefinition<${JSON.stringify(method)}> => ({ url: ${name}.url(${call}), method: ${JSON.stringify(method)} }),`,
     `  {`,
-    `    definition: { methods: ${JSON.stringify(methods)}, url: ${uri} } as const,`,
-    `    url: (${args}options?: RouteOptions): string => buildUrl(${uri}, ${hasParameters ? 'args' : '{}'}, options),`,
+    `    definition: { methods: ${JSON.stringify(methods)}, url: ${uri}${domain ? `, domain: ${domain}` : ''} } as const,`,
+    `    url: (${args}options?: RouteOptions): string => buildUrl(${uri}, ${hasParameters ? 'args' : '{}'}, options${domain ? `, ${domain}` : ''}),`,
     ...verbs.map((verb) => `  ${verb}`),
     `  },`,
     `)`,

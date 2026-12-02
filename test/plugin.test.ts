@@ -21,6 +21,20 @@ const manifest: Manifest = {
     ]),
     route('files.show', 'GET', '/files/{*path}', [{ name: 'path', optional: false, wildcard: true }]),
     route('posts.delete', 'DELETE', '/posts/{post}', [{ name: 'post', optional: false, wildcard: false }]),
+    {
+      ...route('teams.show', 'GET', '/teams/{team}', [
+        { name: 'account', optional: false, wildcard: false },
+        { name: 'team', optional: false, wildcard: false },
+      ]),
+      domain: '{account}.example.com',
+    },
+  ],
+  events: { OrderShipped: 'OrderShipped', 'order.cancelled': 'OrderCancelled' },
+  channels: [
+    { pattern: 'example-channel', kind: 'private', parameters: [] },
+    { pattern: 'orders.{order}', kind: 'private', parameters: ['order'] },
+    { pattern: 'users.{user}.notifications', kind: 'private', parameters: ['user'] },
+    { pattern: 'rooms.{room}', kind: 'presence', parameters: ['room'] },
   ],
   pages: { 'users/Show': 'UserProps' },
   shared: 'SharedProps',
@@ -28,6 +42,14 @@ const manifest: Manifest = {
     UserProps: { type: 'object', properties: { user: { $ref: '#/$defs/User' } }, required: ['user'] },
     User: { type: 'object', properties: { id: { type: 'integer', format: 'uint64' } }, required: ['id'] },
     SharedProps: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] },
+    PostStatus: { type: 'string', enum: ['draft', 'in_review', 'published'] },
+    Priority: { oneOf: [{ const: 'low', description: 'Whenever.' }, { const: 'high' }] },
+    OrderShipped: {
+      type: 'object',
+      properties: { order_id: { type: 'integer' }, status: { $ref: '#/$defs/PostStatus' } },
+      required: ['order_id', 'status'],
+    },
+    OrderCancelled: { type: 'object', properties: {}, required: [] },
   },
 }
 
@@ -38,6 +60,10 @@ function route(name: string, method: string, uri: string, parameters: Manifest['
 let dir: string
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let routes: any
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let enums: any
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let broadcast: any
 
 before(async () => {
   dir = await mkdtemp(path.join(tmpdir(), 'typegen-'))
@@ -54,6 +80,8 @@ before(async () => {
   await kubb.build()
 
   routes = await import(path.join(dir, 'gen/routes/index.ts'))
+  enums = await import(path.join(dir, 'gen/enums.ts'))
+  broadcast = await import(path.join(dir, 'gen/broadcast.ts'))
 })
 
 after(() => rm(dir, { recursive: true, force: true }))
@@ -76,6 +104,48 @@ test('it nests handler modules and fills optional and wildcard parameters', () =
   assert.equal(routes.users.posts.index.url({ user: 1, page: 2 }), '/users/1/posts/2')
   assert.equal(routes.files.show.url({ path: 'a b/c.txt' }), '/files/a%20b/c.txt')
   assert.throws(() => routes.users.show.url({} as never), /Missing route parameter `user`/)
+})
+
+test('it puts the domain in front of the path', () => {
+  assert.equal(routes.teams.show.url({ account: 'acme', team: 3 }), '//acme.example.com/teams/3')
+  assert.equal(routes.teams.show.definition.domain, '{account}.example.com')
+  assert.equal(routes.users.show.definition.domain, undefined)
+})
+
+test('it keeps domain parameters out of the OpenAPI path', () => {
+  const document = toOpenApi(manifest) as { paths: Record<string, any> }
+
+  assert.deepEqual(
+    document.paths['/teams/{team}'].get.parameters.map((parameter: { name: string }) => parameter.name),
+    ['team'],
+  )
+})
+
+test('it writes a constant for each string enum', async () => {
+  assert.deepEqual(enums.PostStatus, { Draft: 'draft', InReview: 'in_review', Published: 'published' })
+  assert.deepEqual(enums.Priority, { Low: 'low', High: 'high' })
+
+  const source = await readFile(path.join(dir, 'gen/enums.ts'), 'utf8')
+  assert.match(source, /export type PostStatus = "draft" \| "in_review" \| "published"/)
+})
+
+test('it names broadcast events the way Echo listens for them', async () => {
+  assert.deepEqual(broadcast.events, { OrderShipped: 'OrderShipped', order_cancelled: '.order.cancelled' })
+
+  const source = await readFile(path.join(dir, 'gen/broadcast.ts'), 'utf8')
+  assert.match(source, /"OrderShipped": OrderShipped/)
+  assert.match(source, /"\.order\.cancelled": OrderCancelled/)
+  assert.match(source, /interface Events extends BroadcastEvents \{\}/)
+})
+
+test('it builds channel names from their patterns', async () => {
+  assert.equal(broadcast.channels['example-channel'], 'example-channel')
+  assert.equal(broadcast.channels.orders(42), 'orders.42')
+  assert.equal(broadcast.channels.users(7).notifications, 'users.7.notifications')
+  assert.equal(broadcast.channels.rooms('lobby'), 'rooms.lobby')
+
+  const source = await readFile(path.join(dir, 'gen/broadcast.ts'), 'utf8')
+  assert.match(source, /\| `orders\.\$\{string \| number\}`/)
 })
 
 test('it renames handlers JavaScript reserves', () => {

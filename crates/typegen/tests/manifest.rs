@@ -29,6 +29,24 @@ struct StoreUser {
     email: String,
 }
 
+#[derive(laravel::event::Event, typegen::BroadcastEvent)]
+#[event(broadcast(private = "orders.{order_id}", name = "order.shipped"))]
+#[allow(dead_code)]
+struct OrderShipped {
+    pub order_id: u64,
+    #[event(rename = "tracking")]
+    pub tracking_number: Option<String>,
+    #[event(skip)]
+    pub internal: String,
+    secret: String,
+}
+
+fn channels(channel: &mut laravel::broadcast::Channels) {
+    channel.private("orders.{order}", async || true);
+}
+
+typegen::channels!(channels);
+
 fn route(handler: &str, uri: &str, handlers: &str) -> Option<Route> {
     Route::from_handler(handler, vec!["GET".into(), "HEAD".into()], uri, None, handlers)
 }
@@ -52,6 +70,24 @@ fn it_collects_every_derived_type() {
     // Props are serialized, so an `Option` is always present as `null`.
     let required = &manifest.schemas["UsersShowProps"]["required"];
     assert!(required.as_array().unwrap().iter().any(|field| field == "tab"));
+}
+
+#[test]
+fn it_exports_broadcast_events_and_channels() {
+    let manifest = Manifest::build([], "app::http::handlers::");
+
+    assert_eq!(manifest.events["order.shipped"], "OrderShipped");
+
+    let payload = &manifest.schemas["OrderShipped"];
+    let mut keys: Vec<_> = payload["properties"].as_object().unwrap().keys().collect();
+    keys.sort();
+    assert_eq!(keys, ["order_id", "tracking"]);
+    assert_eq!(payload["required"].as_array().unwrap().len(), 2);
+
+    assert_eq!(manifest.channels.len(), 1);
+    assert_eq!(manifest.channels[0].pattern, "orders.{order}");
+    assert_eq!(manifest.channels[0].kind, "private");
+    assert_eq!(manifest.channels[0].parameters, ["order"]);
 }
 
 #[test]

@@ -4,6 +4,7 @@ import { pluginTsName } from '@kubb/plugin-ts'
 import { type PluginType, addTemplate, ast, defineExtension, defineTemplate } from 'kubb/kit'
 
 import { EXTENSION, type ManifestExtension } from './manifest.js'
+import { channelTree, channelType, listenName, propertyKey } from './broadcast.js'
 import { RUNTIME, type RouteNamer, defaultRouteName, exportName, groupByModule, renderRoute } from './routes.js'
 
 export type PluginLaravelRustOptions = {
@@ -30,6 +31,17 @@ export type PluginLaravelRustOptions = {
          */
         augmentInertia?: boolean
       }
+  /** A constant for each string enum, such as `PostStatus.Published`, or `false` to skip them. */
+  enums?: false | { path?: string }
+  /** Broadcast channels and event payloads, or `false` to skip them. */
+  broadcast?:
+    | false
+    | {
+        /** File for the channels and events, relative to `output.path`. */
+        path?: string
+        /** Augment the global `Events` interface `@laravel/echo-react` and `@laravel/echo-vue` read, so `useEcho` types payloads. */
+        augmentEcho?: boolean
+      }
   /** File for the helpers the route functions import, relative to `output.path`. */
   runtime?: { path?: string }
   /** Extension added to relative imports, such as `.ts` for Node's type stripping or `.js` for `nodenext`. */
@@ -42,6 +54,8 @@ type ResolvedOptions = {
   output: { path: string }
   routes: { path: string; name: RouteNamer } | false
   pages: { path: string; augmentInertia: boolean } | false
+  enums: { path: string } | false
+  broadcast: { path: string; augmentEcho: boolean } | false
   runtime: { path: string }
   importExtension: string
   banner: string
@@ -79,6 +93,20 @@ const template = defineTemplate<PluginLaravelRust>({
       files.push(pagesFile(writer, path.join(root, options.pages.path), manifest, types, options.pages.augmentInertia))
     }
 
+    if (options.enums && Object.keys(manifest.enums).length) {
+      files.push(enumsFile(writer, path.join(root, options.enums.path), manifest))
+    }
+
+    if (options.broadcast && (manifest.channels.length || Object.keys(manifest.events).length)) {
+      const types = ctx.from(pluginTsName).resolver
+      const { file, skipped } = broadcastFile(writer, path.join(root, options.broadcast.path), manifest, types, options.broadcast.augmentEcho)
+      files.push(file)
+
+      for (const pattern of skipped) {
+        ctx.warn?.(`pluginLaravelRust left out the channel \`${pattern}\`: its segments clash with another channel's.`)
+      }
+    }
+
     return files
   },
 })
@@ -101,11 +129,15 @@ export const pluginLaravelRust = defineExtension<PluginLaravelRust>({
 
     const routes = options.routes ?? {}
     const pages = options.pages ?? {}
+    const enums = options.enums ?? {}
+    const broadcast = options.broadcast ?? {}
 
     return {
       output: { path: options.output?.path ?? '.' },
       routes: routes && { path: routes.path ?? 'routes', name: routes.name ?? defaultRouteName },
       pages: pages && { path: pages.path ?? 'pages.ts', augmentInertia: pages.augmentInertia ?? true },
+      enums: enums && { path: enums.path ?? 'enums.ts' },
+      broadcast: broadcast && { path: broadcast.path ?? 'broadcast.ts', augmentEcho: broadcast.augmentEcho ?? true },
       runtime: { path: options.runtime?.path ?? 'runtime.ts' },
       importExtension: options.importExtension ?? '',
       banner: options.banner ?? BANNER,
@@ -177,30 +209,45 @@ function routeFiles(writer: Writer, dir: string, runtime: string, manifest: Mani
 
 type TypesResolver = { name(name: string): { name: string; import: { path: string } | null } }
 
-function pagesFile(writer: Writer, filePath: string, manifest: ManifestExtension, types: TypesResolver, augmentInertia: boolean) {
-  const imports = new Map<string, Set<string>>()
-  const declared = new Set(['Pages', 'PageName', 'PageProps', 'SharedProps'])
+/** Imports the types `@kubb/plugin-ts` writes, aliasing a schema named like one of the file's own declarations. */
+class TypeImports {
+  private readonly imports = new Map<string, Set<string>>()
 
-  const typeOf = (schema: string) => {
-    const ref = types.name(schema)
+  constructor(
+    private readonly writer: Writer,
+    private readonly filePath: string,
+    private readonly types: TypesResolver,
+    private readonly declared: Set<string>,
+  ) {}
+
+  of(schema: string): string {
+    const ref = this.types.name(schema)
 
     if (!ref.import) {
       return ref.name
     }
 
-    // A schema named like one of this file's own types, such as `SharedProps`, is imported under an alias.
-    const local = declared.has(ref.name) ? `${ref.name}Schema` : ref.name
-    const from = writer.specifier(filePath, ref.import.path)
-    imports.set(from, (imports.get(from) ?? new Set()).add(local === ref.name ? ref.name : `${ref.name} as ${local}`))
+    const local = this.declared.has(ref.name) ? `${ref.name}Schema` : ref.name
+    const from = this.writer.specifier(this.filePath, ref.import.path)
+    this.imports.set(from, (this.imports.get(from) ?? new Set()).add(local === ref.name ? ref.name : `${ref.name} as ${local}`))
 
     return local
   }
+
+  render(): string {
+    return [...this.imports].map(([from, names]) => `import type { ${[...names].sort().join(', ')} } from '${from}'`).join('\n')
+  }
+}
+
+function pagesFile(writer: Writer, filePath: string, manifest: ManifestExtension, types: TypesResolver, augmentInertia: boolean) {
+  const imports = new TypeImports(writer, filePath, types, new Set(['Pages', 'PageName', 'PageProps', 'SharedProps']))
+  const typeOf = (schema: string) => imports.of(schema)
 
   const pages = Object.entries(manifest.pages).map(([component, schema]) => `  ${JSON.stringify(component)}: ${typeOf(schema)}`)
   const shared = manifest.shared ? typeOf(manifest.shared) : 'Record<string, never>'
 
   const body = [
-    [...imports].map(([from, names]) => `import type { ${[...names].sort().join(', ')} } from '${from}'`).join('\n'),
+    imports.render(),
     `/** Every Inertia page component mapped to its props. */\nexport type Pages = {\n${pages.join('\n')}\n}`,
     `export type PageName = keyof Pages`,
     `/** The props a page component receives, without the shared props. */\nexport type PageProps<TPage extends PageName> = Pages[TPage]`,
@@ -209,4 +256,70 @@ function pagesFile(writer: Writer, filePath: string, manifest: ManifestExtension
   ].filter(Boolean)
 
   return writer.file(filePath, body.join('\n\n') + '\n')
+}
+
+function enumsFile(writer: Writer, filePath: string, manifest: ManifestExtension) {
+  const blocks = Object.entries(manifest.enums).map(([schema, values]) => {
+    const name = exportName(schema)
+    const keys = new Set<string>()
+    const members = values.map((value) => {
+      let key = caseName(value)
+      for (let suffix = 2; keys.has(key); suffix++) key = `${caseName(value)}${suffix}`
+      keys.add(key)
+      return `  ${propertyKey(key)}: ${JSON.stringify(value)},`
+    })
+
+    return [
+      `export type ${name} = ${values.map((value) => JSON.stringify(value)).join(' | ')}`,
+      `export const ${name} = {\n${members.join('\n')}\n} as const satisfies Record<string, ${name}>`,
+    ].join('\n')
+  })
+
+  return writer.file(filePath, blocks.join('\n\n') + '\n')
+}
+
+/** A value's case name: `in_progress` and `in-progress` are `InProgress`. */
+function caseName(value: string): string {
+  const name = value
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean)
+    .map((word) => word[0]!.toUpperCase() + word.slice(1))
+    .join('')
+
+  return /^[0-9]/.test(name) || !name ? `_${name}` : name
+}
+
+function broadcastFile(writer: Writer, filePath: string, manifest: ManifestExtension, types: TypesResolver, augmentEcho: boolean) {
+  const imports = new TypeImports(writer, filePath, types, new Set(['BroadcastEvents', 'BroadcastEvent', 'BroadcastChannel', 'events', 'channels']))
+  const blocks: Array<string> = []
+  let skipped: Array<string> = []
+
+  const events = Object.entries(manifest.events)
+
+  if (events.length) {
+    const payloads = events.map(([event, schema]) => `  ${JSON.stringify(listenName(event))}: ${imports.of(schema)}`)
+    const names = events.map(([event]) => `  ${propertyKey(exportName(event))}: ${JSON.stringify(listenName(event))},`)
+
+    blocks.push(
+      `/** Every broadcast event's payload, keyed by the name Echo listens for. */\nexport type BroadcastEvents = {\n${payloads.join('\n')}\n}`,
+      `export type BroadcastEvent = keyof BroadcastEvents`,
+      `/** The name to listen for, as in \`useEcho(channel, events.OrderShipped, ...)\`. */\nexport const events = {\n${names.join('\n')}\n} as const`,
+    )
+
+    if (augmentEcho) {
+      blocks.push(`declare global {\n  interface Events extends BroadcastEvents {}\n}`)
+    }
+  }
+
+  if (manifest.channels.length) {
+    const tree = channelTree(manifest.channels)
+    skipped = tree.skipped
+
+    blocks.push(
+      `/** Every private and presence channel name, without its \`private-\` or \`presence-\` prefix. */\nexport type BroadcastChannel =\n${manifest.channels.map((channel) => `  | ${channelType(channel)}`).join('\n')}`,
+      `/** Channel names, as in \`useEcho(channels.orders(order.id), ...)\`. */\nexport const channels = ${tree.source}`,
+    )
+  }
+
+  return { file: writer.file(filePath, [imports.render(), ...blocks].filter(Boolean).join('\n\n') + '\n'), skipped }
 }

@@ -1,7 +1,8 @@
 //! Export a Laravel for Rust application's routes and Inertia page props to TypeScript.
 //!
 //! Derive [`Page`] on a page's props, [`SharedProps`] on the props every page shares, and
-//! [`Export`] on any other type the frontend needs, then run `typegen:generate` to write a
+//! [`Export`] on any other type the frontend needs, [`BroadcastEvent`] on broadcast events, and
+//! register broadcast channels with [`channels!`], then run `typegen:generate` to write a
 //! manifest that the `kubb-adapter-laravel-rust` npm package turns into TypeScript.
 //!
 //! ```ignore
@@ -30,8 +31,8 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 pub use config::TypegenConfig;
-pub use laravel_rust_typegen_macros::{Export, Page, SharedProps};
-pub use manifest::{Manifest, Parameter, Route};
+pub use laravel_rust_typegen_macros::{BroadcastEvent, Export, Page, SharedProps};
+pub use manifest::{Channel, Manifest, Parameter, Route};
 
 /// The props of an Inertia page component.
 pub trait Page: Serialize + JsonSchema {
@@ -50,6 +51,25 @@ pub fn render<P: Page>(props: P) -> laravel::inertia::Page {
     laravel::inertia::render(P::COMPONENT, props)
 }
 
+/// Exports the channel patterns a `fn(&mut Channels)` registers, such as the `routes` function in
+/// `src/routes/channels.rs`, so the frontend can build channel names.
+///
+/// ```ignore
+/// pub fn routes(channel: &mut Channels) {
+///     channel.private("orders.{order}", async || true);
+/// }
+///
+/// typegen::channels!(routes);
+/// ```
+#[macro_export]
+macro_rules! channels {
+    ($register:path) => {
+        $crate::__private::inventory::submit! {
+            $crate::__private::ChannelRegistrar { register: $register }
+        }
+    };
+}
+
 /// Loads [`TypegenConfig`] and registers the `typegen:generate` command.
 pub struct TypegenServiceProvider;
 
@@ -66,7 +86,10 @@ impl ServiceProvider for TypegenServiceProvider {
 #[doc(hidden)]
 pub mod __private {
     pub use inventory;
-    use schemars::{JsonSchema, Schema, SchemaGenerator};
+    pub use laravel::broadcast::__Event;
+    use laravel::broadcast::Channels;
+    pub use schemars::{JsonSchema, Schema, SchemaGenerator};
+    use serde_json::{Map, Value};
 
     pub struct Entry {
         pub kind: EntryKind,
@@ -77,9 +100,36 @@ pub mod __private {
         Page(&'static str),
         Shared,
         Export,
+        /// A broadcast event, by the name it broadcasts under.
+        Event(&'static str),
     }
 
     inventory::collect!(Entry);
+
+    pub struct ChannelRegistrar {
+        pub register: fn(&mut Channels),
+    }
+
+    inventory::collect!(ChannelRegistrar);
+
+    /// Defines an object schema named `name` with every property required, as a broadcast payload
+    /// always carries each of its fields, and returns a reference to it.
+    pub fn object_schema(
+        generator: &mut SchemaGenerator,
+        name: &str,
+        properties: Vec<(&str, Schema)>,
+    ) -> (String, Schema) {
+        let required: Vec<Value> = properties.iter().map(|(key, _)| Value::from(*key)).collect();
+        let properties: Map<String, Value> = properties
+            .into_iter()
+            .map(|(key, schema)| (key.to_owned(), schema.to_value()))
+            .collect();
+
+        let schema = serde_json::json!({ "type": "object", "properties": properties, "required": required });
+        generator.definitions_mut().insert(name.to_owned(), schema);
+
+        (name.to_owned(), Schema::new_ref(format!("#/$defs/{name}")))
+    }
 
     pub fn schema_of<T: JsonSchema>(generator: &mut SchemaGenerator) -> (String, Schema) {
         (T::schema_name().into_owned(), generator.subschema_for::<T>())

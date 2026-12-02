@@ -5,7 +5,9 @@ use schemars::generate::SchemaSettings;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::__private::{Entry, EntryKind};
+use laravel::broadcast::Channels;
+
+use crate::__private::{ChannelRegistrar, Entry, EntryKind};
 
 /// Everything the frontend generator reads: routes, pages, and the JSON Schemas of their props.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -16,8 +18,23 @@ pub struct Manifest {
     pub pages: BTreeMap<String, String>,
     /// The schema of the props every page shares.
     pub shared: Option<String>,
+    /// Broadcast event names mapped to the schema of their payload.
+    #[serde(default)]
+    pub events: BTreeMap<String, String>,
+    /// The private and presence channels registered with `typegen::channels!`.
+    #[serde(default)]
+    pub channels: Vec<Channel>,
     /// JSON Schema 2020-12 definitions, referenced as `#/$defs/{name}`.
     pub schemas: Map<String, Value>,
+}
+
+/// A broadcast channel pattern, such as `orders.{order}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Channel {
+    pub pattern: String,
+    /// `private` or `presence`.
+    pub kind: String,
+    pub parameters: Vec<String>,
 }
 
 /// A route the frontend can call.
@@ -29,6 +46,7 @@ pub struct Route {
     pub methods: Vec<String>,
     pub uri: String,
     pub domain: Option<String>,
+    /// The domain's parameters, then the URI's.
     pub parameters: Vec<Parameter>,
 }
 
@@ -53,6 +71,7 @@ impl Manifest {
         let mut generator = SchemaSettings::draft2020_12().for_serialize().into_generator();
         let mut pages = BTreeMap::new();
         let mut shared = None;
+        let mut events = BTreeMap::new();
 
         for entry in inventory::iter::<Entry> {
             let (name, _) = (entry.schema)(&mut generator);
@@ -62,6 +81,9 @@ impl Manifest {
                     pages.insert(component.to_owned(), name);
                 }
                 EntryKind::Shared => shared = Some(name),
+                EntryKind::Event(event) => {
+                    events.insert(event.to_owned(), name);
+                }
                 EntryKind::Export => {}
             }
         }
@@ -84,6 +106,8 @@ impl Manifest {
             routes,
             pages,
             shared,
+            events,
+            channels: channels(),
             schemas,
         }
     }
@@ -120,10 +144,54 @@ impl Route {
             handler: handler.to_owned(),
             methods,
             uri: uri.to_owned(),
+            parameters: domain
+                .iter()
+                .flat_map(|domain| parameters(domain))
+                .chain(parameters(uri))
+                .collect(),
             domain,
-            parameters: parameters(uri),
         })
     }
+}
+
+/// Every channel pattern the `typegen::channels!` registrars declare.
+fn channels() -> Vec<Channel> {
+    let mut channels = Channels::default();
+
+    for registrar in inventory::iter::<ChannelRegistrar> {
+        (registrar.register)(&mut channels);
+    }
+
+    let mut channels = channel_patterns(&format!("{channels:?}"));
+    channels.sort_by(|a, b| a.pattern.cmp(&b.pattern));
+    channels
+}
+
+/// `Channels` keeps its patterns private and lists them only in its `Debug` output, as
+/// `routes: [(Private, "orders.{order}"), ...]`. Channel patterns can't contain quotes.
+fn channel_patterns(debug: &str) -> Vec<Channel> {
+    let mut channels = Vec::new();
+
+    for (variant, kind) in [("Private", "private"), ("Presence", "presence")] {
+        let marker = format!("({variant}, \"");
+
+        for (start, _) in debug.match_indices(&marker) {
+            let rest = &debug[start + marker.len()..];
+            let Some(end) = rest.find('"') else { continue };
+            let pattern = &rest[..end];
+
+            channels.push(Channel {
+                pattern: pattern.to_owned(),
+                kind: kind.to_owned(),
+                parameters: parameters(pattern)
+                    .into_iter()
+                    .map(|parameter| parameter.name)
+                    .collect(),
+            });
+        }
+    }
+
+    channels
 }
 
 fn parameters(uri: &str) -> Vec<Parameter> {
@@ -147,6 +215,50 @@ fn parameters(uri: &str) -> Vec<Parameter> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn it_reads_channel_patterns_from_debug_output() {
+        let mut channels = Channels::default();
+        channels.private("orders.{order}", async || true);
+        channels.presence("rooms.{room}", async || None::<laravel::broadcast::Member>);
+
+        let patterns = channel_patterns(&format!("{channels:?}"));
+
+        assert_eq!(
+            patterns,
+            vec![
+                Channel {
+                    pattern: "orders.{order}".into(),
+                    kind: "private".into(),
+                    parameters: vec!["order".into()],
+                },
+                Channel {
+                    pattern: "rooms.{room}".into(),
+                    kind: "presence".into(),
+                    parameters: vec!["room".into()],
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn domain_parameters_come_before_uri_parameters() {
+        let route = Route::from_handler(
+            "app::http::handlers::teams::show",
+            vec!["GET".into()],
+            "/teams/{team}",
+            Some("{account}.example.com".into()),
+            "app::http::handlers::",
+        )
+        .unwrap();
+
+        let names: Vec<_> = route
+            .parameters
+            .iter()
+            .map(|parameter| parameter.name.as_str())
+            .collect();
+        assert_eq!(names, ["account", "team"]);
+    }
 
     #[test]
     fn it_reads_uri_parameters() {

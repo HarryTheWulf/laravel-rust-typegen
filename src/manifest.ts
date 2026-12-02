@@ -8,6 +8,10 @@ export type Manifest = {
   pages: Record<string, string>
   /** The schema of the props every page shares. */
   shared: string | null
+  /** Broadcast event names mapped to the schema of their payload. */
+  events?: Record<string, string>
+  /** The private and presence channels registered with `typegen::channels!`. */
+  channels?: Array<Channel>
   /** JSON Schema 2020-12 definitions, referenced as `#/$defs/{name}`. */
   schemas: Record<string, JsonSchema>
 }
@@ -19,7 +23,15 @@ export type Route = {
   methods: Array<string>
   uri: string
   domain: string | null
+  /** The domain's parameters, then the URI's. */
   parameters: Array<Parameter>
+}
+
+export type Channel = {
+  /** Such as `orders.{order}`. */
+  pattern: string
+  kind: 'private' | 'presence'
+  parameters: Array<string>
 }
 
 export type Parameter = {
@@ -33,7 +45,12 @@ type JsonSchema = Record<string, unknown>
 /** The vendor extension the adapter stores pages and routes under, read back by `pluginLaravelRust`. */
 export const EXTENSION = 'x-laravel-rust'
 
-export type ManifestExtension = Pick<Manifest, 'routes' | 'pages' | 'shared'>
+export type ManifestExtension = Pick<Manifest, 'routes' | 'pages' | 'shared'> & {
+  events: Record<string, string>
+  channels: Array<Channel>
+  /** Schemas that are a set of string values, mapped to those values. */
+  enums: Record<string, Array<string>>
+}
 
 const SUPPORTED_VERSION = 1
 
@@ -58,7 +75,14 @@ export function parseManifest(input: unknown): Manifest {
  * manifest already uses, so `@kubb/adapter-oas` can build the AST every Kubb plugin understands.
  */
 export function toOpenApi(manifest: Manifest): Record<string, unknown> {
-  const extension: ManifestExtension = { routes: manifest.routes, pages: manifest.pages, shared: manifest.shared }
+  const extension: ManifestExtension = {
+    routes: manifest.routes,
+    pages: manifest.pages,
+    shared: manifest.shared,
+    events: manifest.events ?? {},
+    channels: manifest.channels ?? [],
+    enums: enums(manifest.schemas),
+  }
 
   return {
     openapi: '3.1.0',
@@ -73,7 +97,8 @@ function paths(routes: Array<Route>): Record<string, Record<string, unknown>> {
   const paths: Record<string, Record<string, unknown>> = {}
 
   for (const route of routes) {
-    const path = (paths[openApiPath(route.uri)] ??= {})
+    const uri = openApiPath(route.uri)
+    const path = (paths[uri] ??= {})
     const method = primaryMethod(route)
 
     // OpenAPI keeps one operation per path and method, so a second handler on the same pair is left out.
@@ -84,7 +109,8 @@ function paths(routes: Array<Route>): Record<string, Record<string, unknown>> {
     path[method] = {
       operationId: route.name,
       description: `Handled by \`${route.handler}\`.`,
-      parameters: route.parameters.map((parameter) => ({
+      // A domain parameter has no place in an OpenAPI path.
+      parameters: route.parameters.filter((parameter) => uri.includes(`{${parameter.name}}`)).map((parameter) => ({
         name: parameter.name,
         in: 'path',
         required: true,
@@ -95,6 +121,25 @@ function paths(routes: Array<Route>): Record<string, Record<string, unknown>> {
   }
 
   return paths
+}
+
+/** The string values of each schema that is nothing but a set of them, as a unit enum serializes. */
+function enums(schemas: Record<string, JsonSchema>): Record<string, Array<string>> {
+  const enums: Record<string, Array<string>> = {}
+
+  for (const [name, schema] of Object.entries(schemas)) {
+    const values = Array.isArray(schema.enum)
+      ? schema.enum
+      : Array.isArray(schema.oneOf)
+        ? (schema.oneOf as Array<JsonSchema>).map((variant) => variant.const)
+        : undefined
+
+    if (values?.length && values.every((value) => typeof value === 'string')) {
+      enums[name] = values
+    }
+  }
+
+  return enums
 }
 
 /** OpenAPI has no optional or wildcard path parameters, so `{*path}` and `{page?}` become `{path}` and `{page}`. */

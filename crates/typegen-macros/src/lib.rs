@@ -1,7 +1,8 @@
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
-use syn::{DeriveInput, LitStr, parse_macro_input};
+use syn::ext::IdentExt;
+use syn::{Data, DeriveInput, Fields, LitStr, Visibility, parse_macro_input};
 
 /// Marks a struct as the props of an Inertia page component.
 ///
@@ -32,6 +33,19 @@ pub fn derive_export(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
 
     expand_entry(&input, quote!(Export), quote!(impl ::typegen::Export for))
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
+/// Exports a broadcast event's payload and the name Echo listens for.
+///
+/// Derive it next to `Event` on a struct with `#[event(broadcast(..))]`. The payload follows the
+/// event's: its `pub` fields, without those marked `#[event(skip)]`, keyed by `#[event(rename)]`.
+#[proc_macro_derive(BroadcastEvent, attributes(event))]
+pub fn derive_broadcast_event(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+
+    expand_broadcast_event(&input)
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
 }
@@ -71,6 +85,64 @@ fn expand_entry(input: &DeriveInput, kind: TokenStream2, marker: TokenStream2) -
             }
         }
     })
+}
+
+fn expand_broadcast_event(input: &DeriveInput) -> syn::Result<TokenStream2> {
+    reject_generics(input)?;
+
+    let ident = &input.ident;
+    let name = ident.to_string();
+    let Data::Struct(data) = &input.data else {
+        return Err(syn::Error::new_spanned(ident, "broadcast events are structs"));
+    };
+
+    let mut properties = Vec::new();
+
+    if let Fields::Named(fields) = &data.fields {
+        for field in &fields.named {
+            let Some(key) = payload_key(field)? else { continue };
+            let ty = &field.ty;
+            properties.push(quote!((#key, generator.subschema_for::<#ty>())));
+        }
+    }
+
+    Ok(quote! {
+        ::typegen::__private::inventory::submit! {
+            ::typegen::__private::Entry {
+                kind: ::typegen::__private::EntryKind::Event(
+                    <#ident as ::typegen::__private::__Event>::__NAME,
+                ),
+                schema: {
+                    fn schema(
+                        generator: &mut ::typegen::__private::SchemaGenerator,
+                    ) -> (::std::string::String, ::typegen::__private::Schema) {
+                        let properties = ::std::vec![#(#properties),*];
+                        ::typegen::__private::object_schema(generator, #name, properties)
+                    }
+                    schema
+                },
+            }
+        }
+    })
+}
+
+/// The key a field has in the broadcast payload, or `None` when the payload leaves it out.
+fn payload_key(field: &syn::Field) -> syn::Result<Option<String>> {
+    let mut key = field.ident.as_ref().map(|ident| ident.unraw().to_string());
+    let mut skip = !matches!(field.vis, Visibility::Public(_));
+
+    for attr in field.attrs.iter().filter(|attr| attr.path().is_ident("event")) {
+        attr.parse_nested_meta(|meta| {
+            if meta.path.is_ident("skip") {
+                skip = true;
+            } else if meta.path.is_ident("rename") {
+                key = Some(meta.value()?.parse::<LitStr>()?.value());
+            }
+            Ok(())
+        })?;
+    }
+
+    Ok(key.filter(|_| !skip))
 }
 
 fn component_name(input: &DeriveInput) -> syn::Result<String> {
