@@ -1,0 +1,16 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- `#[derive(Page)]`, `#[derive(SharedProps)]`, and `#[derive(Export)]` export Inertia page props and other types.
+- `typegen:generate` writes TypeScript types, route functions, the Inertia page map, enum constants, and broadcast events and channels, with `--check` for CI.
+- Route functions accept models in place of keys, read by `{post:slug}` or the `route_key` of models registered with `typegen::models!`.
+- Routes with a domain build protocol-relative URLs.
+- `#[derive(BroadcastEvent)]` and `typegen::channels!` export broadcast payloads and channels, and augment Laravel Echo's `Events`.
+- `Typegen` configures the built-in generators, and the `Generator` trait adds your own.
+- Every generated file is parsed before it is written.
+- The `laravel-rust-typegen` npm package's Vite plugin regenerates when Rust files change.

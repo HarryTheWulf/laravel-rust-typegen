@@ -1,0 +1,22 @@
+name: Feature request
+description: Something typegen could generate or configure.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like typegen to do?
+      description: Show the Rust you'd write and the TypeScript you'd expect, if you can.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Could a custom `Generator` do it?
+      description: Some ideas fit best as a generator in your own application. Tell us if you tried.

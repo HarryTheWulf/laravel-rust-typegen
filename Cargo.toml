@@ -7,3 +7,7 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/ivanfuhr/laravel-rust-typegen"
+authors = ["Ivan Führ"]
+rust-version = "1.99"
+keywords = ["laravel", "inertia", "typescript", "codegen"]
+categories = ["development-tools", "web-programming"]

@@ -1,0 +1,27 @@
+name: Bug report
+description: Something generates the wrong TypeScript, fails to compile, or crashes.
+labels: [bug]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: What you expected, and what you got instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: How to reproduce
+      description: The Rust types, routes, or configuration involved, and the generated TypeScript if it is wrong. The smaller, the better.
+      render: rust
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: laravel-rust-typegen (commit or version), laravel-rust, Rust, and Node.
+      placeholder: typegen 0.1.0, laravel-rust 0.1.4, rustc 1.92, node 24
+    validations:
+      required: true
