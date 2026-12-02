@@ -28,7 +28,7 @@ mod manifest;
 pub mod typescript;
 
 use laravel::config::{Config as AppConfig, Env};
-use laravel::container::Registrar;
+use laravel::container::{Container, Registrar};
 use laravel::foundation::ServiceProvider;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -95,8 +95,8 @@ macro_rules! models {
     };
 }
 
-/// Loads [`TypegenConfig`], registers the `typegen:generate` command, and shares the [`Typegen`]
-/// it runs.
+/// Loads [`TypegenConfig`], registers the `typegen:generate` command, shares the [`Typegen`] it
+/// runs, and regenerates the TypeScript when the local server starts.
 ///
 /// ```ignore
 /// providers.add(TypegenServiceProvider::new(
@@ -123,6 +123,21 @@ impl ServiceProvider for TypegenServiceProvider {
         app.instance(self.typegen.clone());
         app.discover(env!("CARGO_CRATE_NAME"));
     }
+
+    async fn boot(&self, _app: &Container) -> laravel::Result<()> {
+        let config = laravel::config();
+
+        if config.section::<TypegenConfig>().auto && config.app.env.is_local() && starting_server() {
+            command::generate_in_background();
+        }
+
+        Ok(())
+    }
+}
+
+/// Every command boots the application, and running it without one serves it.
+fn starting_server() -> bool {
+    std::env::args_os().nth(1).is_none_or(|command| command == "serve")
 }
 
 #[doc(hidden)]

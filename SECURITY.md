@@ -18,4 +18,4 @@ laravel-rust-typegen runs at development time: it reads your application's route
 
 - Generated code that could execute something unintended in the browser, such as unescaped strings from route patterns or schema values.
 - The `typegen:generate` command writing or deleting files outside its output folder.
-- The Vite plugin running commands other than the one it is configured with.
+- The local server's automatic regeneration running anything other than the application's own `typegen:generate`.

@@ -137,3 +137,22 @@ fn stale_files(root: &Path, banner: &str, files: &[crate::generate::GeneratedFil
     stale.sort();
     stale
 }
+
+/// Runs `typegen:generate` in a separate process of the same, already built, binary, so the server
+/// starts without waiting for it.
+pub(crate) fn generate_in_background() {
+    let spawned = std::env::current_exe().and_then(|program| {
+        std::process::Command::new(program)
+            .arg("typegen:generate")
+            .stdin(std::process::Stdio::null())
+            .spawn()
+    });
+
+    match spawned {
+        // Waiting on another thread reaps the process when it exits.
+        Ok(mut child) => {
+            std::thread::spawn(move || child.wait());
+        }
+        Err(error) => eprintln!("typegen: couldn't regenerate the TypeScript: {error}"),
+    }
+}

@@ -13,33 +13,22 @@ jobs:
     environment: release
     permissions:
       contents: read
-      # Trusted publishing: crates.io and npm exchange this OIDC token for a short-lived one.
+      # Trusted publishing: crates.io exchanges this OIDC token for a short-lived one.
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          registry-url: https://registry.npmjs.org
-
-      - name: Check the tag matches the versions
+      - name: Check the tag matches the version
         run: |
-          tag="${GITHUB_REF_NAME#v}"
-          cargo_version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "laravel-rust-typegen") | .version')
-          npm_version=$(node -p "require('./package.json').version")
-          test "$tag" = "$cargo_version" && test "$tag" = "$npm_version"
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "laravel-rust-typegen") | .version')
+          test "${GITHUB_REF_NAME#v}" = "$version"
 
       - run: cargo test
-      - run: npm ci
-      - run: npm test
 
       - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         id: crates-io
       - run: cargo publish --workspace
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.crates-io.outputs.token }}
-
-      - run: npm publish

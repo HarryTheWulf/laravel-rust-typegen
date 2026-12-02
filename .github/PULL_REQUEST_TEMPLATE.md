@@ -7,6 +7,6 @@
 ## Checklist
 
 - [ ] `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` pass
-- [ ] `npm test` passes (it type checks the generated TypeScript with strict `tsc`)
+- [ ] The TypeScript checks in CONTRIBUTING.md pass (strict `tsc` and Node on the generated fixture)
 - [ ] Tests cover the change
 - [ ] README and CHANGELOG are updated, if users will notice the change

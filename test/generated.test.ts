@@ -1,11 +1,10 @@
-// Checks the TypeScript `cargo test --test generate` writes to test/generated. `tsc -p test` type
-// checks this file and the generated one strictly before Node runs it.
+// Runs the helpers `cargo test --test generate` writes to test/generated. test/types.ts checks
+// their types with strict tsc.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { channels, events, type BroadcastChannel, type BroadcastEvents } from './generated/broadcast.ts'
+import { channels, events } from './generated/broadcast.ts'
 import { PostStatus, Priority } from './generated/enums.ts'
-import type { PageName, PageProps, SharedProps } from './generated/pages.ts'
 import { blog, files, posts, root, teams, users } from './generated/routes/index.ts'
 
 test('it builds urls and methods', () => {
@@ -36,8 +35,7 @@ test('it reads a model passed as a parameter by its route key', () => {
   assert.equal(blog.show.url({ post: 'hello-world' }), '/blog/hello-world')
   assert.deepEqual(blog.show.definition.keys, { post: 'slug' })
   assert.throws(
-    // @ts-expect-error a post is found by its slug, which this one lacks
-    () => blog.show.url({ post: { id: 1 } }),
+    () => blog.show.url({ post: { id: 1 } } as never),
     /Route parameter `post` for `\/blog\/\{post:slug\}` has no `slug`/,
   )
 })
@@ -51,31 +49,16 @@ test('it writes a constant for each string enum', () => {
   assert.deepEqual(PostStatus, { Draft: 'draft', InReview: 'in_review', Published: 'published' })
   assert.deepEqual(Priority, { Low: 'low', High: 'high' })
 
-  const status: PostStatus = PostStatus.InReview
-  assert.equal(status, 'in_review')
-})
-
-test('it maps pages to their props', () => {
-  const page: PageName = 'users/Show'
-  const props: PageProps<'users/Show'> = { user: { id: 1, email: null, status: 'draft' } }
-  const shared: SharedProps = { name: 'Laravel' }
-
-  assert.equal(page, 'users/Show')
-  assert.equal(props.user.email, null)
-  assert.equal(shared.name, 'Laravel')
+  assert.equal(PostStatus.InReview, 'in_review')
 })
 
 test('it names broadcast events the way Echo listens for them', () => {
   assert.deepEqual(events, { OrderShipped: 'OrderShipped', order_cancelled: '.order.cancelled' })
 
-  const payload: BroadcastEvents[typeof events.OrderShipped] = { order_id: 1, status: 'published' }
-  const echo: Events['.order.cancelled'] = {}
-  assert.equal(payload.order_id, 1)
-  assert.deepEqual(echo, {})
 })
 
 test('it builds channel names from their patterns', () => {
-  const names: Array<BroadcastChannel> = [
+  const names = [
     channels['example-channel'],
     channels.orders(42),
     channels.users(7).notifications,

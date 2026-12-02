@@ -26,7 +26,7 @@ fn route(name: &str, method: &str, uri: &str, parameters: Vec<Parameter>) -> Rou
     }
 }
 
-/// The manifest the npm tests check the generated TypeScript of.
+/// The manifest whose TypeScript the checks in `test/` run against.
 fn manifest() -> Manifest {
     let schemas = json!({
         "UserProps": { "type": "object", "properties": { "user": { "$ref": "#/$defs/User" } }, "required": ["user"] },
@@ -133,7 +133,7 @@ fn file<'a>(output: &'a typegen::generate::Output, path: &str) -> &'a str {
 }
 
 #[test]
-fn it_writes_the_fixture_the_npm_tests_check() {
+fn it_writes_the_fixture_the_typescript_checks_use() {
     let output = Typegen::new().import_extension(".ts").generate(&manifest()).unwrap();
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test/generated");
 

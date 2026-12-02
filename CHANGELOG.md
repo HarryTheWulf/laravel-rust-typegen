@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-02
+
+### Added
+
+- The server regenerates the TypeScript in the background when it starts in the `local` environment. `TYPEGEN_AUTO=false` turns it off.
+
+### Removed
+
+- The `laravel-rust-typegen` npm package and its Vite plugin. Remove it from `package.json` and `vite.config.ts`; the server now keeps the types current, and a build runs `typegen:generate` before `vite build`.
+
 ## [0.1.0] - 2026-12-02
 
 ### Added
@@ -17,5 +27,6 @@ All notable changes to this project are documented here. The format follows [Kee
 - Every generated file is parsed before it is written.
 - The `laravel-rust-typegen` npm package's Vite plugin regenerates when Rust files change.
 
-[Unreleased]: https://github.com/ivanfuhr/laravel-rust-typegen/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/ivanfuhr/laravel-rust-typegen/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/ivanfuhr/laravel-rust-typegen/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/ivanfuhr/laravel-rust-typegen/releases/tag/v0.1.0
