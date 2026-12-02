@@ -21,6 +21,7 @@ const manifest: Manifest = {
     ]),
     route('files.show', 'GET', '/files/{*path}', [{ name: 'path', optional: false, wildcard: true }]),
     route('posts.delete', 'DELETE', '/posts/{post}', [{ name: 'post', optional: false, wildcard: false }]),
+    route('blog.show', 'GET', '/blog/{post:slug}', [{ name: 'post', optional: false, wildcard: false, key: 'slug' }]),
     {
       ...route('teams.show', 'GET', '/teams/{team}', [
         { name: 'account', optional: false, wildcard: false },
@@ -104,6 +105,14 @@ test('it nests handler modules and fills optional and wildcard parameters', () =
   assert.equal(routes.users.posts.index.url({ user: 1, page: 2 }), '/users/1/posts/2')
   assert.equal(routes.files.show.url({ path: 'a b/c.txt' }), '/files/a%20b/c.txt')
   assert.throws(() => routes.users.show.url({} as never), /Missing route parameter `user`/)
+})
+
+test('it reads a model passed as a parameter by its route key', () => {
+  assert.equal(routes.users.show.url({ user: { id: 7, name: 'Taylor' } }), '/users/7')
+  assert.equal(routes.blog.show.url({ post: { id: 1, slug: 'hello-world' } }), '/blog/hello-world')
+  assert.equal(routes.blog.show.url({ post: 'hello-world' }), '/blog/hello-world')
+  assert.deepEqual(routes.blog.show.definition.keys, { post: 'slug' })
+  assert.throws(() => routes.blog.show.url({ post: { id: 1 } } as never), /Route parameter `post` for `\/blog\/\{post:slug\}` has no `slug`/)
 })
 
 test('it puts the domain in front of the path', () => {

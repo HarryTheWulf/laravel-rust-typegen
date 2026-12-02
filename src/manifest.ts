@@ -38,6 +38,8 @@ export type Parameter = {
   name: string
   optional: boolean
   wildcard: boolean
+  /** The field a model passed in its place is read from, such as `slug` for `{post:slug}`. */
+  key?: string | null
 }
 
 type JsonSchema = Record<string, unknown>
@@ -142,9 +144,9 @@ function enums(schemas: Record<string, JsonSchema>): Record<string, Array<string
   return enums
 }
 
-/** OpenAPI has no optional or wildcard path parameters, so `{*path}` and `{page?}` become `{path}` and `{page}`. */
+/** OpenAPI has no optional, wildcard, or keyed path parameters, so `{*path}`, `{page?}`, and `{post:slug}` become `{path}`, `{page}`, and `{post}`. */
 function openApiPath(uri: string): string {
-  return uri.replace(/\{\*?([^}?]+)\??\}/g, '{$1}')
+  return uri.replace(/\{\*?([^}?:]+)(?::[^}?]+)?\??\}/g, '{$1}')
 }
 
 /** The method a client should send: `GET` over its implicit `HEAD`, and `GET` for a route that accepts any method. */

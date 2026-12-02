@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 use laravel::broadcast::Channels;
 
-use crate::__private::{ChannelRegistrar, Entry, EntryKind};
+use crate::__private::{ChannelRegistrar, Entry, EntryKind, RouteModel};
 
 /// Everything the frontend generator reads: routes, pages, and the JSON Schemas of their props.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -57,6 +57,9 @@ pub struct Parameter {
     pub optional: bool,
     /// Whether the parameter captures the rest of the path, as `{*path}` does.
     pub wildcard: bool,
+    /// The field a model passed in its place is read from: the route's `{post:slug}`, else the
+    /// `route_key` of a model registered with `typegen::models!`.
+    pub key: Option<String>,
 }
 
 impl Manifest {
@@ -148,6 +151,7 @@ impl Route {
                 .iter()
                 .flat_map(|domain| parameters(domain))
                 .chain(parameters(uri))
+                .map(with_model_key)
                 .collect(),
             domain,
         })
@@ -194,6 +198,31 @@ fn channel_patterns(debug: &str) -> Vec<Channel> {
     channels
 }
 
+/// Route model binding finds `{post}` by `Post`'s `route_key`, so a registered `Post` names the key.
+fn with_model_key(mut parameter: Parameter) -> Parameter {
+    if parameter.key.is_none() && !parameter.wildcard {
+        parameter.key = inventory::iter::<RouteModel>
+            .into_iter()
+            .find(|model| snake_case(model.name) == parameter.name)
+            .map(|model| model.route_key.to_owned());
+    }
+
+    parameter
+}
+
+fn snake_case(name: &str) -> String {
+    let mut snake = String::new();
+
+    for (index, character) in name.char_indices() {
+        if character.is_uppercase() && index > 0 {
+            snake.push('_');
+        }
+        snake.extend(character.to_lowercase());
+    }
+
+    snake
+}
+
 fn parameters(uri: &str) -> Vec<Parameter> {
     uri.split('{')
         .skip(1)
@@ -202,11 +231,15 @@ fn parameters(uri: &str) -> Vec<Parameter> {
             let wildcard = name.starts_with('*');
             let optional = name.ends_with('?');
             let name = name.trim_start_matches('*').trim_end_matches('?');
+            let (name, key) = name
+                .split_once(':')
+                .map_or((name, None), |(name, key)| (name, Some(key)));
 
             Parameter {
                 name: name.to_owned(),
                 optional,
                 wildcard,
+                key: key.map(str::to_owned),
             }
         })
         .collect()
@@ -261,24 +294,33 @@ mod tests {
     }
 
     #[test]
+    fn it_snake_cases_model_names() {
+        assert_eq!(snake_case("BlogPost"), "blog_post");
+        assert_eq!(snake_case("User"), "user");
+    }
+
+    #[test]
     fn it_reads_uri_parameters() {
         assert_eq!(
-            parameters("/posts/{post}/files/{*path}/{page?}"),
+            parameters("/posts/{post:slug}/files/{*path}/{page?}"),
             vec![
                 Parameter {
                     name: "post".into(),
                     optional: false,
-                    wildcard: false
+                    wildcard: false,
+                    key: Some("slug".into()),
                 },
                 Parameter {
                     name: "path".into(),
                     optional: false,
-                    wildcard: true
+                    wildcard: true,
+                    key: None,
                 },
                 Parameter {
                     name: "page".into(),
                     optional: true,
-                    wildcard: false
+                    wildcard: false,
+                    key: None,
                 },
             ]
         );

@@ -104,6 +104,16 @@ laravel typegen:generate
 
 Every handler under `app::http::handlers::` becomes a route named after its module path, so `app::http::handlers::users::show` is `users.show`. Closures are left out.
 
+### Route model binding
+
+A route parameter also takes a model, read by the field route model binding finds it by. `{post:slug}` reads `slug`. Otherwise, register your models so each parameter reads its model's `route_key`, matched the way binding matches them, `{blog_post}` for `BlogPost`:
+
+```rust
+typegen::models!(User, Post);
+```
+
+Parameters of unregistered models read `id`.
+
 ### Configuration
 
 | Environment variable | `--option` | Default |
@@ -147,6 +157,13 @@ users.show({ user: 1 }); // { url: '/users/1', method: 'get' }
 users.show.url({ user: 1 }, { query: { tab: 'posts' } }); // '/users/1?tab=posts'
 users.update.put({ user: 1 }); // { url: '/users/1', method: 'put' }
 users.show.definition; // { methods: ['get', 'head'], url: '/users/{user}' }
+```
+
+Pass a model instead of its key, and the function reads the key the route binds it by:
+
+```ts
+users.show({ user }); // '/users/1', from user.id
+blog.show({ post }); // '/blog/hello-world', from post.slug for `/blog/{post:slug}`
 ```
 
 Optional (`{page?}`) and wildcard (`{*path}`) parameters are supported. A route with a domain takes the domain's parameters too and returns a protocol-relative URL:

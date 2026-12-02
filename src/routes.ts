@@ -1,7 +1,8 @@
 import { type Route, primaryMethod } from './manifest.js'
 
 /** The helpers every generated route module imports. */
-export const RUNTIME = `export type RouteParameter = string | number | { toString(): string }
+export const RUNTIME = `/** A parameter's value, or a model to read it from, by its route key: \`users.show({ user })\`. */
+export type RouteParameter<TKey extends string = 'id'> = string | number | ({ [K in TKey]: string | number } & Record<string, unknown>)
 
 export type RouteQuery = Record<string, string | number | boolean | null | undefined | Array<string | number>>
 
@@ -18,24 +19,34 @@ export type RouteDefinition<TMethod extends Method = Method> = {
   method: TMethod
 }
 
-export function buildUrl(
-  uri: string,
-  parameters: Record<string, RouteParameter | undefined> = {},
-  options: RouteOptions = {},
-  domain?: string,
-): string {
-  const path = withQuery(substitute(uri, parameters).replace(/\\/{2,}/g, '/').replace(/(.)\\/$/, '$1'), options)
-
-  return domain ? \`//\${substitute(domain, parameters)}\${path}\` : path
+export type UrlDefinition = {
+  url: string
+  domain?: string
+  /** The field each parameter reads from a model passed in its place, when it isn't \`id\`. */
+  keys?: Record<string, string>
 }
 
-function substitute(uri: string, parameters: Record<string, RouteParameter | undefined>): string {
-  return uri.replace(/\\{(\\*?)([^}?]+)(\\??)\\}/g, (_, wildcard: string, name: string, optional: string) => {
-    const value = parameters[name]
+type Parameters = Record<string, string | number | Record<string, unknown> | null | undefined>
+
+export function buildUrl(definition: UrlDefinition, parameters: Parameters = {}, options: RouteOptions = {}): string {
+  const path = withQuery(substitute(definition.url, definition, parameters).replace(/\\/{2,}/g, '/').replace(/(.)\\/$/, '$1'), options)
+
+  return definition.domain ? \`//\${substitute(definition.domain, definition, parameters)}\${path}\` : path
+}
+
+function substitute(pattern: string, definition: UrlDefinition, parameters: Parameters): string {
+  return pattern.replace(/\\{(\\*?)([^}?:]+)(?::[^}?]+)?(\\??)\\}/g, (_, wildcard: string, name: string, optional: string) => {
+    const parameter = parameters[name]
+    const key = definition.keys?.[name] ?? 'id'
+    const value = typeof parameter === 'object' && parameter !== null ? (parameter as Record<string, unknown>)[key] : parameter
 
     if (value === undefined || value === null) {
       if (optional) return ''
-      throw new Error(\`Missing route parameter \\\`\${name}\\\` for \\\`\${uri}\\\`.\`)
+      throw new Error(
+        typeof parameter === 'object' && parameter !== null
+          ? \`Route parameter \\\`\${name}\\\` for \\\`\${definition.url}\\\` has no \\\`\${key}\\\`.\`
+          : \`Missing route parameter \\\`\${name}\\\` for \\\`\${definition.url}\\\`.\`,
+      )
     }
 
     return wildcard ? String(value).split('/').map(encodeURIComponent).join('/') : encodeURIComponent(String(value))
@@ -90,7 +101,11 @@ export function renderRoute(route: Route, handler: string): string {
   const domain = route.domain ? JSON.stringify(route.domain) : undefined
   const hasParameters = route.parameters.length > 0
   const allOptional = route.parameters.every((parameter) => parameter.optional)
-  const argsType = `{ ${route.parameters.map((p) => `${JSON.stringify(p.name)}${p.optional ? '?' : ''}: RouteParameter`).join('; ')} }`
+  const parameterType = (p: Route['parameters'][number]) =>
+    p.wildcard ? 'string | number' : p.key && p.key !== 'id' ? `RouteParameter<${JSON.stringify(p.key)}>` : 'RouteParameter'
+  const argsType = `{ ${route.parameters.map((p) => `${JSON.stringify(p.name)}${p.optional ? '?' : ''}: ${parameterType(p)}`).join('; ')} }`
+  const keys = Object.fromEntries(route.parameters.filter((p) => p.key && p.key !== 'id' && !p.wildcard).map((p) => [p.name, p.key]))
+  const extra = [domain ? `domain: ${domain}` : '', Object.keys(keys).length ? `keys: ${JSON.stringify(keys)}` : ''].filter(Boolean)
   const args = hasParameters ? `args${allOptional ? '?' : ''}: ${argsType}, ` : ''
   const call = hasParameters ? 'args, options' : 'options'
   // Inertia never sends `HEAD`, and `ANY` already falls back to the default call.
@@ -109,8 +124,8 @@ export function renderRoute(route: Route, handler: string): string {
     `export const ${name} = Object.assign(`,
     `  (${args}options?: RouteOptions): RouteDefinition<${JSON.stringify(method)}> => ({ url: ${name}.url(${call}), method: ${JSON.stringify(method)} }),`,
     `  {`,
-    `    definition: { methods: ${JSON.stringify(methods)}, url: ${uri}${domain ? `, domain: ${domain}` : ''} } as const,`,
-    `    url: (${args}options?: RouteOptions): string => buildUrl(${uri}, ${hasParameters ? 'args' : '{}'}, options${domain ? `, ${domain}` : ''}),`,
+    `    definition: { methods: ${JSON.stringify(methods)}, url: ${uri}${extra.map((entry) => `, ${entry}`).join('')} } as const,`,
+    `    url: (${args}options?: RouteOptions): string => buildUrl(${name}.definition, ${hasParameters ? 'args' : '{}'}, options),`,
     ...verbs.map((verb) => `  ${verb}`),
     `  },`,
     `)`,

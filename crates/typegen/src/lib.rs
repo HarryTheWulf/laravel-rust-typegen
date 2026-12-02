@@ -70,6 +70,27 @@ macro_rules! channels {
     };
 }
 
+/// Registers models whose `route_key` names the field a route parameter reads from a model passed
+/// in its place, so `users.show({ user })` finds `{user}` by the same field route model binding
+/// does. Parameters of unregistered models read `id`, and `{post:slug}` always reads `slug`.
+///
+/// ```ignore
+/// typegen::models!(User, Post);
+/// ```
+#[macro_export]
+macro_rules! models {
+    ($($model:ty),+ $(,)?) => {
+        $(
+            $crate::__private::inventory::submit! {
+                $crate::__private::RouteModel {
+                    name: ::std::stringify!($model),
+                    route_key: <$model as ::laravel::model::Model>::META.route_key,
+                }
+            }
+        )+
+    };
+}
+
 /// Loads [`TypegenConfig`] and registers the `typegen:generate` command.
 pub struct TypegenServiceProvider;
 
@@ -111,6 +132,14 @@ pub mod __private {
     }
 
     inventory::collect!(ChannelRegistrar);
+
+    pub struct RouteModel {
+        /// The model's type name, which route model binding matches in snake case: `{blog_post}`.
+        pub name: &'static str,
+        pub route_key: &'static str,
+    }
+
+    inventory::collect!(RouteModel);
 
     /// Defines an object schema named `name` with every property required, as a broadcast payload
     /// always carries each of its fields, and returns a reference to it.
