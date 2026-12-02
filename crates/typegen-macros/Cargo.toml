@@ -1,6 +1,7 @@
 [package]
 name = "laravel-rust-typegen-macros"
 description = "Derive macros for laravel-rust-typegen."
+readme = "../../README.md"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -57,4 +57,8 @@ npm run typecheck
 - Write commit messages in the imperative mood, such as "Add enum constants".
 - CI must pass, and a maintainer reviews every pull request before it is merged.
 
+## Releasing
+
+Maintainers bump the version in `Cargo.toml` and `package.json`, move the `Unreleased` notes in CHANGELOG.md under the new version, merge that, then push a `vX.Y.Z` tag. The Release workflow tests the tag and publishes both crates and the npm package through trusted publishing.
+
 By contributing, you agree that your contributions are licensed under the [MIT License](LICENSE).

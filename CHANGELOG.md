@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-02
+
 ### Added
 
 - `#[derive(Page)]`, `#[derive(SharedProps)]`, and `#[derive(Export)]` export Inertia page props and other types.
@@ -14,3 +16,6 @@ All notable changes to this project are documented here. The format follows [Kee
 - `Typegen` configures the built-in generators, and the `Generator` trait adds your own.
 - Every generated file is parsed before it is written.
 - The `laravel-rust-typegen` npm package's Vite plugin regenerates when Rust files change.
+
+[Unreleased]: https://github.com/ivanfuhr/laravel-rust-typegen/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/ivanfuhr/laravel-rust-typegen/releases/tag/v0.1.0
