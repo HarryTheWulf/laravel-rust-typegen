@@ -23,6 +23,8 @@ export default function Show({ user }: PageProps<'users/Show'>) {
 | --- | --- | --- |
 | [`crates/typegen`](crates/typegen) | `laravel-rust-typegen` | The derives, `typegen::channels!`, `typegen::models!`, and the `typegen:generate` command, which writes the TypeScript |
 | [`crates/typegen-macros`](crates/typegen-macros) | `laravel-rust-typegen-macros` | The derive macros |
+| [`crates/openapi`](crates/openapi) | `laravel-rust-openapi` | A complete OpenAPI 3.1 document for API-only applications, for Kubb, Orval, and friends. Separate from typegen; see [its README](crates/openapi/README.md) |
+| [`crates/openapi-macros`](crates/openapi-macros) | `laravel-rust-openapi-macros` | `#[derive(Schema)]` and `#[operation]` |
 
 Everything runs in Rust, with nothing to install from npm: the command collects your routes and the [schemars](https://docs.rs/schemars) schemas of every derived type, converts them to TypeScript, parses every file it writes, and fails on invalid output.
 

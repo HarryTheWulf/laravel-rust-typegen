@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- `laravel-rust-openapi` and `laravel-rust-openapi-macros`: a separate package that writes an OpenAPI 3.1 (or 3.0) document from the application's routes, `#[derive(openapi::Schema)]` types, `#[validate(..)]` rules, and `#[openapi::operation]` handlers, with the `openapi:generate` command.
+
 ## [0.2.0] - 2026-12-02
 
 ### Added
