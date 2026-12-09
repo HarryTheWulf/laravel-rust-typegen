@@ -1,6 +1,6 @@
 use schemars::JsonSchema;
 use serde::Serialize;
-use typegen::{Manifest, Page, Route};
+use typegen::{Manifest, Page, Route, Typegen};
 
 #[derive(Serialize, JsonSchema, typegen::Page)]
 #[serde(rename_all = "camelCase")]
@@ -55,6 +55,34 @@ fn route(handler: &str, uri: &str, handlers: &str) -> Option<Route> {
 fn pages_take_their_component_from_the_type_or_the_attribute() {
     assert_eq!(UsersShowProps::COMPONENT, "UsersShow");
     assert_eq!(Missing::COMPONENT, "errors/NotFound");
+}
+
+#[test]
+fn it_generates_types_from_a_laravel_application() {
+    async fn missing() -> laravel::inertia::Page {
+        typegen::render(Missing {})
+    }
+
+    let app = laravel::Application::configure()
+        .with_routing(|routing, _| {
+            routing.web(|route| {
+                route.get("/missing", missing);
+            });
+        })
+        .create();
+    let manifest = Manifest::build(
+        app.routes().iter(),
+        concat!(module_path!(), "::it_generates_types_from_a_laravel_application::"),
+    );
+    assert!(manifest.routes.iter().any(|route| route.name == "missing"));
+
+    let output = Typegen::default().generate(&manifest).unwrap();
+    assert!(
+        output
+            .files
+            .iter()
+            .any(|file| file.path == "pages.ts" && file.source.contains("errors/NotFound"))
+    );
 }
 
 #[test]

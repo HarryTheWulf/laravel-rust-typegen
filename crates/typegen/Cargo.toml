@@ -16,7 +16,7 @@ name = "typegen"
 
 [dependencies]
 inventory = "0.3"
-laravel-rust = { version = "0.1", default-features = false, features = ["inertia"] }
+laravel-rust = { version = "0.2", default-features = false, features = ["inertia"] }
 laravel-rust-typegen-macros = { version = "0.2.0", path = "../typegen-macros" }
 oxc_allocator = "0.161.0"
 oxc_parser = "0.161.0"
