@@ -28,7 +28,7 @@ Everything runs in Rust, with nothing to install from npm: the command collects 
 
 ## Installation
 
-Requires Rust 1.99 or newer and `laravel-rust` 0.2.
+Requires Rust 1.99 or newer and `laravel-rust` 0.3.
 
 ```shell
 cargo add laravel-rust-typegen schemars
